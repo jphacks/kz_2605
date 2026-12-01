@@ -1,14 +1,16 @@
+using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.UI;
 using UnityEngine.XR;
 
 namespace JPHACKS2026
 {
     /// <summary>
-    /// HMDなしでPlayモード確認するための簡易操作。XRデバイスが無効なときだけ有効になる。
-    /// 右ドラッグ：見回す / WASD：移動 / マウス：右手を動かす / 左クリック：UI決定
-    /// 左クリック：右手で持つ・離して置く / G・F：従来のグリップ / H：右手を口元へ
-    /// 1〜3：選択肢を直接選ぶ / Space：台詞送り / Esc・Tab：ポーズ
+    /// ヘッドセットなしで遊ぶためのPC操作。XRデバイスが無効なときだけ有効になる（VRのときは何もしない）。
+    /// 右ドラッグ：見回す / Q・E：向きを変える / WASD：移動 / マウス：右手を動かす / 左クリック：UI決定
+    /// 左クリック：右手で持つ・離して置く / G・F：従来のグリップ / H：右手を口元へ / X：首を横に振る
+    /// 1〜3：選択肢を直接選ぶ / Space：台詞送り / Esc・Tab：ポーズ / F1：操作説明の表示切り替え
     /// </summary>
     [DefaultExecutionOrder(-90)]
     public class DesktopSimulator : MonoBehaviour
@@ -20,6 +22,9 @@ namespace JPHACKS2026
         public float lookSpeed = 0.15f;
 
         float yaw, pitch;
+        float shakeTime, shakeAmount;
+        GameObject help;
+        float helpAutoHide = 14f;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics() => Active = false;
@@ -41,20 +46,68 @@ namespace JPHACKS2026
                     Debug.Log("[DesktopSimulator] XRデバイスが見つからないため、デスクトップ操作で動かします。");
                     rig.head.localPosition = new Vector3(0, eyeHeight, 0);
                     rig.head.localRotation = Quaternion.identity;
+                    CreateHelp();
                 }
             }
             if (!Active) return;
 
             var mouse = Mouse.current;
+            var keyboard = Keyboard.current;
             if (mouse != null && mouse.rightButton.isPressed)
             {
                 var d = mouse.delta.ReadValue();
                 yaw += d.x * lookSpeed;
                 pitch = Mathf.Clamp(pitch - d.y * lookSpeed, -80, 80);
-                rig.head.localRotation = Quaternion.Euler(pitch, yaw, 0);
             }
+            if (keyboard != null && !AiPlayerInput.Capturing)   // AIの物語で文字や声を入れているあいだは、キー操作を止める
+            {
+                // Q・E：マウスを使わず向きを変える
+                float turn = (keyboard.eKey.isPressed ? 1f : 0f) - (keyboard.qKey.isPressed ? 1f : 0f);
+                yaw += turn * 100f * Time.unscaledDeltaTime;
+                // X：首を横に振る（断る）。押している間、頭が左右に往復する
+                bool shaking = keyboard.xKey.isPressed;
+                shakeAmount = Mathf.MoveTowards(shakeAmount, shaking ? 1f : 0f, Time.unscaledDeltaTime * 8f);
+                if (shaking) shakeTime += Time.unscaledDeltaTime;
+                if (keyboard.f1Key.wasPressedThisFrame && help != null) { help.SetActive(!help.activeSelf); helpAutoHide = 0f; }
+            }
+            if (help != null && helpAutoHide > 0f)
+            {
+                helpAutoHide -= Time.unscaledDeltaTime;
+                if (helpAutoHide <= 0f) help.SetActive(false);
+            }
+            float shake = Mathf.Sin(shakeTime * Mathf.PI * 2f * 2.5f) * 28f * shakeAmount;
+            rig.head.localRotation = Quaternion.Euler(pitch, yaw + shake, 0);
 
             UpdateHands();
+        }
+
+        /// <summary>画面の左下に出す、PC用の操作説明。F1で表示を切り替える。</summary>
+        void CreateHelp()
+        {
+            var canvasObj = new GameObject("DesktopHelp", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler));
+            canvasObj.transform.SetParent(transform, false);
+            var canvas = canvasObj.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 200;
+            var scaler = canvasObj.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920, 1080);
+            scaler.matchWidthOrHeight = 0.5f;
+
+            var panel = UIFactory.CreateImage(canvasObj.transform, "Panel", new Color(0.1f, 0.07f, 0.05f, 0.82f), new Vector2(1180, 270));
+            var rt = (RectTransform)panel.transform;
+            rt.anchorMin = rt.anchorMax = rt.pivot = Vector2.zero;
+            rt.anchoredPosition = new Vector2(24, 24);
+            var text = UIFactory.CreateText(panel.transform, "Text",
+                "<b>PC操作（ヘッドセットなし）</b>\n" +
+                "WASD：移動　　Q・E：向きを変える　　右ボタンを押しながらマウス：見回す\n" +
+                "マウス：右手を動かす　　左クリック：つかむ・ボタンを押す\n" +
+                "H：右手を口元へ（食べる）　　X：首を横に振る（断る）\n" +
+                "1〜3：選択肢を直接選ぶ　　Space：台詞送り\n" +
+                "Esc・Tab：ポーズ　　F1：この説明を出す・消す",
+                30, Color.white, new Vector2(1140, 240), Vector2.zero, TextAlignmentOptions.TopLeft);
+            UIFactory.Stretch((RectTransform)text.transform, 20);
+            help = panel.gameObject;
         }
 
         void UpdateHands()

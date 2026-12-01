@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>マイクテスト</title>
+<style>
+body{font-family:sans-serif;max-width:560px;margin:32px auto;padding:0 16px;color:#222}
+button,select{font-size:16px;padding:8px 14px;margin:4px 0}
+.bar{height:28px;background:#eee;border-radius:6px;overflow:hidden;margin:12px 0}
+#lv{height:100%;width:0;background:#3a7;transition:width .05s}
+#st{padding:10px;border-radius:6px;background:#f4f4f4;margin:10px 0}
+#tx{min-height:90px;border:1px solid #ccc;border-radius:6px;padding:10px;white-space:pre-wrap}
+</style></head><body>
+<h2>マイクテスト（童話配信用）</h2>
+<p>ChromeかEdgeで開いてください。①でマイクの音量、②で日本語の聞き取りを確認できます。</p>
+<h3>① 音量</h3>
+<select id="dev"></select><br>
+<button id="b1">マイクを開始</button>
+<div class="bar"><div id="lv"></div></div>
+<div id="st">未開始</div>
+<h3>② 聞き取り</h3>
+<button id="b2">聞き取り開始</button>
+<div id="tx">ここに話した内容が出ます</div>
+<script>
+let ctx,an,stream,raf,rec;
+const $=id=>document.getElementById(id),st=t=>$("st").textContent=t;
+async function listDev(){const d=(await navigator.mediaDevices.enumerateDevices()).filter(x=>x.kind==="audioinput");
+ $("dev").innerHTML=d.map(x=>`<option value="${x.deviceId}">${x.label||"マイク"}</option>`).join("");}
+$("b1").onclick=async()=>{
+ try{
+  if(stream)stream.getTracks().forEach(t=>t.stop());cancelAnimationFrame(raf);
+  stream=await navigator.mediaDevices.getUserMedia({audio:{deviceId:$("dev").value?{exact:$("dev").value}:undefined}});
+  await listDev();
+  ctx=ctx||new AudioContext();const s=ctx.createMediaStreamSource(stream);an=ctx.createAnalyser();an.fftSize=1024;s.connect(an);
+  const buf=new Uint8Array(an.fftSize);let peak=0;
+  (function loop(){an.getByteTimeDomainData(buf);let m=0;for(const v of buf)m=Math.max(m,Math.abs(v-128));
+   const p=Math.min(100,m/128*250);$("lv").style.width=p+"%";peak=Math.max(peak,p);
+   st(peak>8?"マイクは音を拾っています ✅":"許可されました。話しかけてください（まだ音が小さいです）");raf=requestAnimationFrame(loop)})();
+ }catch(e){st("マイクを使えません: "+e.name+"（ブラウザの許可とWindowsのマイク設定を確認）")}
+};
+$("b2").onclick=()=>{
+ const R=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!R){$("tx").textContent="このブラウザは聞き取りに未対応です。ChromeかEdgeで開いてください";return}
+ if(rec){rec.stop();rec=null;$("b2").textContent="聞き取り開始";return}
+ rec=new R();rec.lang="ja-JP";rec.continuous=true;rec.interimResults=true;
+ rec.onresult=e=>{let t="";for(const r of e.results)t+=r[0].transcript+(r.isFinal?"\n":"");$("tx").textContent=t};
+ rec.onerror=e=>{$("tx").textContent="エラー: "+e.error+(e.error==="not-allowed"?"（マイク許可かオンライン音声認識をオンに）":"")};
+ rec.onend=()=>{if(rec)rec.start()};rec.start();$("b2").textContent="聞き取り停止";$("tx").textContent="話してください…";
+};
+listDev();
+</script></body></html>

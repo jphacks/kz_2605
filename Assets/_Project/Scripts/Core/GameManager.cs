@@ -38,12 +38,15 @@ namespace JPHACKS2026
 
         readonly Dictionary<string, Area> areas = new();
         TextMeshProUGUI hudText;
+        TextMeshProUGUI guideText;
+        bool guideDesktop;
         GameObject hud;
 
         void Awake()
         {
             Instance = this;
-            Application.targetFrameRate = 72;
+            if (Application.platform == RuntimePlatform.Android) Application.targetFrameRate = 72;
+            else { QualitySettings.vSyncCount = 1; Application.targetFrameRate = -1; }   // PC：モニターの更新に合わせる（PCVRはヘッドセット側が決める）
             GameInput.Init();
             UIFactory.Font = font;
             StoryAnchor.RebuildRegistry();
@@ -81,6 +84,7 @@ namespace JPHACKS2026
             if (pauseRequested && State != GameState.Story) pauseRequested = false;
             // 暗転・白転中はポーズメニューが暗幕の奥に隠れて見えないので、画面が見えるようになってから止める
             if (pauseRequested && Fader.Alpha < 0.5f) Pause();
+            if (hud != null && hud.activeSelf) RefreshHudText();
         }
 
         // Questのシステムメニュー（Oculusボタン）を開いた・ヘッドセットを外したなど、
@@ -130,6 +134,19 @@ namespace JPHACKS2026
         /// <summary>直前の選択肢から再開。章の導入ナレーションは最後の2つのセリフだけ流して選択肢へ進む。</summary>
         public void RetryCheckpoint() => RunFlow(StoryFlow(Checkpoint, true));
         public void RestartStory() => BeginStory(Chapter.Beach);
+        /// <summary>「自分の物語（AI）」：AIが語り部になり、プレイヤーが声で行動を伝えて物語をつくる。</summary>
+        public void StartAiStory() => RunFlow(AiStoryRoutine());
+
+        IEnumerator AiStoryRoutine()
+        {
+            State = GameState.Story;
+            if (LiveStream.Instance != null)
+            {
+                LiveStream.Instance.ClearEnding();
+                LiveStream.Instance.PublishPhase("story");
+            }
+            yield return AiStoryFlow.Run(this);
+        }
         /// <summary>タイトルのチャプター選択：その章の選択肢から始める（導入ナレーションは最後の2つのセリフだけ）。</summary>
         public void JumpToChapter(Chapter c) => RunFlow(StoryFlow(c, true));
 
@@ -214,6 +231,7 @@ namespace JPHACKS2026
             var items = new List<(string, System.Action)>
             {
                 ("物語を始める", () => start = () => BeginStory(Chapter.Beach)),
+                ("自分の物語（AI）", () => start = StartAiStory),
             };
             if (SaveData.TryGetCheckpoint(out var saved)) items.Add(("続きから", () => start = () => BeginStory(saved)));
             foreach (var (chapter, label) in ChapterMenu)
@@ -256,14 +274,28 @@ namespace JPHACKS2026
             UIFactory.CreateImage(canvas.transform, "Backdrop", UIFactory.PanelColor, new Vector2(1300, 640));
             UIFactory.AddOutline(UIFactory.CreateText(canvas.transform, "Title", "童話配信", 150, UIFactory.PaperColor, new Vector2(1300, 220), new Vector2(0, 170)), 0.2f);
             UIFactory.AddOutline(UIFactory.CreateText(canvas.transform, "Sub", "〜 え！本当に… 絵本の世界へ 〜", 58, new Color(1, 0.88f, 0.6f), new Vector2(1300, 90), new Vector2(0, 75)), 0.15f);
-            UIFactory.AddOutline(UIFactory.CreateText(canvas.transform, "Guide", "目の前の絵本に手をのばして\n人差し指のトリガーで開こう", 54, Color.white, new Vector2(1300, 160), new Vector2(0, -90)), 0.15f);
+            guideText = UIFactory.CreateText(canvas.transform, "Guide", "目の前の絵本に手をのばして\n人差し指のトリガーで開こう", 54, Color.white, new Vector2(1300, 160), new Vector2(0, -90));
+            UIFactory.AddOutline(guideText, 0.15f);
             hudText = UIFactory.CreateText(canvas.transform, "Count", "", 40, new Color(1, 1, 1, 0.85f), new Vector2(1240, 110), new Vector2(0, -250));
         }
 
         void ShowHud(bool show)
         {
             hud.SetActive(show);
-            hudText.text = $"達成エンディング {SaveData.EndingCount} / {EndingCatalog.Count}　　ポーズ：左手のメニューボタン";
+            RefreshHudText(true);
+        }
+
+        /// <summary>タイトルの案内文。ヘッドセットなし（PC操作）のときはマウス・キーボード向けの文にする。</summary>
+        void RefreshHudText(bool force = false)
+        {
+            bool desktop = DesktopSimulator.Active;
+            if (!force && desktop == guideDesktop) return;
+            guideDesktop = desktop;
+            guideText.text = desktop
+                ? "目の前の絵本にマウスを合わせて\n左クリックで開こう（1キーでも開けます）"
+                : "目の前の絵本に手をのばして\n人差し指のトリガーで開こう";
+            hudText.text = $"達成エンディング {SaveData.EndingCount} / {EndingCatalog.Count}　　"
+                         + (desktop ? "ポーズ：Esc キー　操作説明：F1 キー" : "ポーズ：左手のメニューボタン");
             if (LiveStream.Instance != null && LiveStream.Instance.Config.ViewerUrl.Length > 0)
                 hudText.text = $"スマホで見る：{LiveStream.Instance.Config.ViewerUrl}\n" + hudText.text;
         }

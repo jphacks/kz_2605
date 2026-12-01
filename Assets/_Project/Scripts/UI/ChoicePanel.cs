@@ -80,7 +80,7 @@ namespace JPHACKS2026
                         if (acceptingInput && !GameManager.Instance.IsPaused && SelectedIndex < 0) SelectedIndex = index;
                     });
                 }
-                UIFactory.CreateText(obg.transform, "Hint", o.hint, 28, new Color(0.15f, 0.1f, 0.08f, 0.5f), new Vector2(w - 30, 110), new Vector2(0, -55));
+                UIFactory.CreateText(obg.transform, "Hint", DesktopSimulator.Active ? o.hint?.Replace("トリガーで決定", "左クリックで決定") : o.hint, 28, new Color(0.15f, 0.1f, 0.08f, 0.5f), new Vector2(w - 30, 110), new Vector2(0, -55));
                 optionViews.Add(obg.gameObject);
                 optionBgs.Add(obg);
 
